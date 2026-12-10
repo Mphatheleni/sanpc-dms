@@ -5,11 +5,26 @@ import Link from 'next/link'
 import {
   ChevronLeft, Download, FileText, Calendar, User, Tag,
   Hash, RefreshCw, ShieldCheck, Globe, History,
-  FileCheck, BookOpen, Paperclip,
+  FileCheck, BookOpen, Paperclip, Clock, AlertCircle,
 } from 'lucide-react'
 
 interface PageProps {
   params: Promise<{ id: string }>
+}
+
+// Statuses that portal users are allowed to see
+const PORTAL_VISIBLE_STATUSES = [
+  'CONTROLLED', 'APPROVED', 'IN_REVIEW', 'REVIEW_COMPLETE',
+  'FINAL_DRAFT', 'PENDING_APPROVAL',
+]
+
+const STATUS_CONFIG: Record<string, { label: string; bg: string; color: string; stripe: string }> = {
+  CONTROLLED:            { label: 'Controlled',            bg: '#DCFCE7', color: '#15803D', stripe: 'linear-gradient(90deg, #15803D 0%, #0D9488 100%)' },
+  APPROVED:              { label: 'Approved',              bg: '#DCFCE7', color: '#15803D', stripe: 'linear-gradient(90deg, #15803D 0%, #16A34A 100%)' },
+  IN_REVIEW:             { label: 'In Review',             bg: '#DBEAFE', color: '#1D4ED8', stripe: 'linear-gradient(90deg, #1D4ED8 0%, #3B82F6 100%)' },
+  REVIEW_COMPLETE:       { label: 'Review Complete',       bg: '#EDE9FE', color: '#6D28D9', stripe: 'linear-gradient(90deg, #6D28D9 0%, #8B5CF6 100%)' },
+  FINAL_DRAFT:           { label: 'Final Draft',           bg: '#FEF9C3', color: '#854D0E', stripe: 'linear-gradient(90deg, #B45309 0%, #D97706 100%)' },
+  PENDING_APPROVAL:      { label: 'Pending Approval',      bg: '#FEF3C7', color: '#B45309', stripe: 'linear-gradient(90deg, #B45309 0%, #D97706 100%)' },
 }
 
 function formatDate(dateStr: string | Date | null) {
@@ -39,8 +54,10 @@ function fileTypeLabel(type: string) {
 function MetaRow({ icon: Icon, label, value }: { icon: React.ElementType; label: string; value: React.ReactNode }) {
   return (
     <div className="flex items-start gap-3 py-3 border-b border-gray-50 last:border-0">
-      <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md mt-0.5"
-        style={{ backgroundColor: '#E8EDF4' }}>
+      <div
+        className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md mt-0.5"
+        style={{ backgroundColor: '#E8EDF4' }}
+      >
         <Icon className="h-3.5 w-3.5" style={{ color: '#1C3557' }} />
       </div>
       <div className="min-w-0 flex-1">
@@ -49,6 +66,14 @@ function MetaRow({ icon: Icon, label, value }: { icon: React.ElementType; label:
       </div>
     </div>
   )
+}
+
+const ACTIVITY_LABELS: Record<string, string> = {
+  CONTROLLED: 'Document Controlled',
+  APPROVED:   'Document Approved',
+  AUTHORIZED: 'Document Authorized',
+  AMENDED:    'Document Amended',
+  SUBMITTED:  'Submitted for Review',
 }
 
 export default async function PortalDocumentDetailPage({ params }: PageProps) {
@@ -60,9 +85,14 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
   const doc = await prisma.document.findUnique({
     where: { id },
     include: {
-      uploadedBy:    { select: { name: true, email: true } },
+      uploadedBy:     { select: { name: true, email: true } },
       originatorUser: { select: { name: true, email: true } },
       authorizerUser: { select: { name: true, email: true } },
+      reviews: {
+        where:   { status: { not: 'REMOVED' } },
+        orderBy: { order: 'asc' },
+        include: { reviewer: { select: { name: true } } },
+      },
       versions: {
         orderBy: { versionNumber: 'desc' },
         include: { uploadedBy: { select: { name: true } } },
@@ -73,7 +103,7 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
       },
       metadata: true,
       activities: {
-        where: { action: { in: ['CONTROLLED', 'APPROVED', 'AUTHORIZED', 'AMENDED'] } },
+        where:   { action: { in: ['CONTROLLED', 'APPROVED', 'AUTHORIZED', 'AMENDED', 'SUBMITTED'] } },
         orderBy: { createdAt: 'desc' },
         take: 10,
         include: { user: { select: { name: true } } },
@@ -81,19 +111,18 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
     },
   })
 
-  // Only show CONTROLLED documents in the portal
-  if (!doc || doc.status !== 'CONTROLLED') notFound()
+  if (!doc || !PORTAL_VISIBLE_STATUSES.includes(doc.status)) notFound()
 
-  const downloadUrl = doc.sharePointUrl || doc.fileUrl
-  const hasSigned = !!(doc.signedPageUrl)
-  const hasExco = !!(doc.excoResolutionUrl)
+  const cfg = STATUS_CONFIG[doc.status] ?? { label: doc.status, bg: '#F3F4F6', color: '#374151', stripe: '#6B7280' }
+  const isControlled = doc.status === 'CONTROLLED'
+  const isInProgress = !isControlled
 
-  const activityLabels: Record<string, string> = {
-    CONTROLLED: 'Document Controlled',
-    APPROVED: 'Document Approved',
-    AUTHORIZED: 'Document Authorized',
-    AMENDED: 'Document Amended',
-  }
+  const hasSigned = !!doc.signedPageUrl
+  const hasExco   = !!doc.excoResolutionUrl
+
+  // Group reviews for the workflow panel
+  const reviewerSteps    = doc.reviews.filter((r) => !r.isApprover && !r.isAuthorizer)
+  const approverSteps    = doc.reviews.filter((r) => r.isApprover)
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
@@ -110,33 +139,40 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
 
       <div className="grid gap-6 lg:grid-cols-3">
 
-        {/* Main content */}
+        {/* ── Main column ─────────────────────────────────────────────────────── */}
         <div className="lg:col-span-2 space-y-6">
 
           {/* Document header card */}
           <div className="rounded-xl border border-gray-100 bg-white shadow-sm overflow-hidden">
-            <div className="h-1.5 w-full" style={{ background: 'linear-gradient(90deg, #1C3557 0%, #0D9488 100%)' }} />
+            <div className="h-1.5 w-full" style={{ background: cfg.stripe }} />
             <div className="p-6">
-              {/* Status badge */}
+
+              {/* Status badge + date */}
               <div className="flex items-start justify-between gap-4 mb-4">
-                <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold text-white"
-                  style={{ backgroundColor: '#15803D' }}>
-                  <FileCheck className="h-3 w-3" />
-                  Controlled
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold"
+                  style={{ backgroundColor: cfg.bg, color: cfg.color }}
+                >
+                  {isControlled
+                    ? <FileCheck className="h-3 w-3" />
+                    : <Clock     className="h-3 w-3" />
+                  }
+                  {cfg.label}
                 </span>
                 <div className="text-xs text-gray-400 text-right">
-                  {doc.controlledAt ? (
-                    <span>Published {formatDate(doc.controlledAt)}</span>
-                  ) : null}
+                  {isControlled && doc.controlledAt
+                    ? <span>Published {formatDate(doc.controlledAt)}</span>
+                    : <span>Last updated {formatDate(doc.updatedAt)}</span>
+                  }
                 </div>
               </div>
 
               {/* Title */}
               <h1 className="text-xl font-bold text-gray-900 leading-tight mb-2">{doc.title}</h1>
 
-              {/* Doc number / revision */}
-              {(doc.documentNumber || doc.revision) && (
-                <div className="flex flex-wrap items-center gap-3 mb-4">
+              {/* Doc number / revision chips */}
+              {(doc.documentNumber || doc.revision || doc.category) && (
+                <div className="flex flex-wrap items-center gap-2 mb-4">
                   {doc.documentNumber && (
                     <div className="flex items-center gap-1.5 rounded-lg bg-gray-50 border border-gray-100 px-3 py-1.5">
                       <Hash className="h-3.5 w-3.5 text-gray-400" />
@@ -150,8 +186,7 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
                     </div>
                   )}
                   {doc.category && (
-                    <div className="flex items-center gap-1.5 rounded-lg px-3 py-1.5"
-                      style={{ backgroundColor: '#E8EDF4' }}>
+                    <div className="flex items-center gap-1.5 rounded-lg px-3 py-1.5" style={{ backgroundColor: '#E8EDF4' }}>
                       <Tag className="h-3.5 w-3.5" style={{ color: '#1C3557' }} />
                       <span className="text-sm font-medium" style={{ color: '#1C3557' }}>{doc.category}</span>
                     </div>
@@ -166,7 +201,7 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
 
               {/* Purpose */}
               {doc.purpose && (
-                <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3">
+                <div className="rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 mb-4">
                   <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Purpose</p>
                   <p className="text-sm text-gray-700 leading-relaxed">{doc.purpose}</p>
                 </div>
@@ -174,7 +209,7 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
 
               {/* Tags */}
               {doc.tags && (
-                <div className="flex flex-wrap gap-2 mt-4">
+                <div className="flex flex-wrap gap-2 mb-4">
                   {doc.tags.split(',').map((t) => t.trim()).filter(Boolean).map((tag) => (
                     <span key={tag} className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs text-gray-600">
                       {tag}
@@ -183,61 +218,124 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
                 </div>
               )}
 
-              {/* Download button */}
-              <div className="mt-6 flex flex-wrap gap-3">
-                <a
-                  href={downloadUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 shadow-sm"
-                  style={{ backgroundColor: '#1C3557' }}
+              {/* ── Download actions (only for CONTROLLED) ── */}
+              {isControlled && (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <a
+                    href={`/api/documents/${doc.id}/file`}
+                    className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 shadow-sm"
+                    style={{ backgroundColor: '#1C3557' }}
+                  >
+                    <Download className="h-4 w-4" />
+                    Download Document
+                    <span className="opacity-60 text-xs ml-1">
+                      ({fileTypeLabel(doc.fileType)} · {formatFileSize(doc.fileSize)})
+                    </span>
+                  </a>
+                  {hasSigned && (
+                    <a
+                      href={`/api/documents/${doc.id}/signed-file`}
+                      className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+                    >
+                      <ShieldCheck className="h-4 w-4 text-green-600" />
+                      Signed Page
+                    </a>
+                  )}
+                  {hasExco && (
+                    <a
+                      href={doc.excoResolutionUrl!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+                    >
+                      <FileText className="h-4 w-4 text-purple-600" />
+                      Board Resolution
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* ── In-progress notice ── */}
+              {isInProgress && (
+                <div
+                  className="mt-4 flex items-start gap-3 rounded-xl border px-4 py-3"
+                  style={{ backgroundColor: cfg.bg, borderColor: cfg.color + '30' }}
                 >
-                  <Download className="h-4 w-4" />
-                  Download Document
-                  <span className="opacity-60 text-xs ml-1">({fileTypeLabel(doc.fileType)} · {formatFileSize(doc.fileSize)})</span>
-                </a>
-                {hasSigned && (
-                  <a
-                    href={doc.signedPageUrl!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-                  >
-                    <ShieldCheck className="h-4 w-4 text-green-600" />
-                    Signed Page
-                  </a>
-                )}
-                {hasExco && (
-                  <a
-                    href={doc.excoResolutionUrl!}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center gap-2 rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
-                  >
-                    <FileText className="h-4 w-4 text-purple-600" />
-                    Board Resolution
-                  </a>
-                )}
-              </div>
+                  <AlertCircle className="h-4 w-4 flex-shrink-0 mt-0.5" style={{ color: cfg.color }} />
+                  <div>
+                    <p className="text-sm font-semibold" style={{ color: cfg.color }}>
+                      Document Under Review
+                    </p>
+                    <p className="text-xs mt-0.5 text-gray-600">
+                      This document is currently progressing through the review workflow. The final
+                      controlled version will be available for download once it has been published.
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Attachments */}
+          {/* ── Workflow progress (in-progress docs only) ── */}
+          {isInProgress && (reviewerSteps.length > 0 || approverSteps.length > 0) && (
+            <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-6">
+              <h2 className="flex items-center gap-2 text-base font-semibold text-gray-800 mb-5">
+                <Clock className="h-4 w-4 text-gray-400" />
+                Review Workflow
+              </h2>
+              <div className="space-y-4">
+                {[
+                  { steps: reviewerSteps, label: 'Reviewers', activeStatus: 'IN_REVIEW' },
+                  { steps: approverSteps, label: 'Approvers', activeStatus: 'FINAL_DRAFT' },
+                ].filter(({ steps }) => steps.length > 0).map(({ steps, label, activeStatus }) => {
+                  const isActive = doc.status === activeStatus ||
+                    (label === 'Approvers' && doc.status === 'PENDING_APPROVAL') ||
+                    (label === 'Reviewers' && doc.status === 'IN_REVIEW')
+                  const isDone   = steps.every((r) => r.status === 'APPROVED')
+                  return (
+                    <div key={label} className="flex items-start gap-3">
+                      <div
+                        className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full text-xs font-bold text-white mt-0.5"
+                        style={{ backgroundColor: isDone ? '#15803D' : isActive ? cfg.color : '#D1D5DB' }}
+                      >
+                        {isDone ? '✓' : steps.length}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-semibold text-gray-800">{label}</p>
+                        <p className="text-xs text-gray-500 mt-0.5">
+                          {steps.map((r) => r.reviewer.name).join(', ')}
+                        </p>
+                        {isActive && (
+                          <span
+                            className="mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            style={{ backgroundColor: cfg.bg, color: cfg.color }}
+                          >
+                            In progress
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* ── Attachments ── */}
           {doc.attachments.length > 0 && (
             <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-6">
               <h2 className="flex items-center gap-2 text-base font-semibold text-gray-800 mb-4">
                 <Paperclip className="h-4 w-4 text-gray-400" />
                 Attachments
-                <span className="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">{doc.attachments.length}</span>
+                <span className="ml-1 rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
+                  {doc.attachments.length}
+                </span>
               </h2>
               <div className="space-y-2">
                 {doc.attachments.map((att) => (
-                  <a
+                  <div
                     key={att.id}
-                    href={att.fileUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-4 py-3 hover:bg-gray-100 transition-colors"
+                    className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 bg-gray-50 px-4 py-3"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <FileText className="h-4 w-4 text-gray-400 flex-shrink-0" />
@@ -246,18 +344,15 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
                         {att.label && <p className="text-xs text-gray-500">{att.label}</p>}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <span className="text-xs text-gray-400">{formatFileSize(att.fileSize)}</span>
-                      <Download className="h-4 w-4 text-gray-400" />
-                    </div>
-                  </a>
+                    <span className="text-xs text-gray-400 flex-shrink-0">{formatFileSize(att.fileSize)}</span>
+                  </div>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Version History */}
-          {doc.versions.length > 0 && (
+          {/* ── Version History (controlled docs only) ── */}
+          {isControlled && doc.versions.length > 0 && (
             <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-6">
               <h2 className="flex items-center gap-2 text-base font-semibold text-gray-800 mb-4">
                 <History className="h-4 w-4 text-gray-400" />
@@ -267,8 +362,10 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
                 {doc.versions.map((v, idx) => (
                   <div key={v.id} className="flex items-center justify-between gap-3 rounded-lg border border-gray-100 px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white flex-shrink-0"
-                        style={{ backgroundColor: idx === 0 ? '#15803D' : '#6B7280' }}>
+                      <span
+                        className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold text-white flex-shrink-0"
+                        style={{ backgroundColor: idx === 0 ? '#15803D' : '#6B7280' }}
+                      >
                         v{v.versionNumber}
                       </span>
                       <div>
@@ -290,7 +387,7 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
             </div>
           )}
 
-          {/* Activity */}
+          {/* ── Document Milestones ── */}
           {doc.activities.length > 0 && (
             <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-6">
               <h2 className="flex items-center gap-2 text-base font-semibold text-gray-800 mb-4">
@@ -307,11 +404,14 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
                       </div>
                       <div>
                         <p className="text-sm font-medium text-gray-800">
-                          {activityLabels[act.action] ?? act.action}
+                          {ACTIVITY_LABELS[act.action] ?? act.action}
                         </p>
                         <p className="text-xs text-gray-400 mt-0.5">
                           {act.user.name} · {formatDate(act.createdAt)}
                         </p>
+                        {act.details && (
+                          <p className="text-xs text-gray-500 mt-0.5 italic">{act.details}</p>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -321,21 +421,25 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
           )}
         </div>
 
-        {/* Sidebar: metadata */}
+        {/* ── Sidebar ─────────────────────────────────────────────────────────── */}
         <div className="space-y-6">
 
-          {/* Document Metadata */}
+          {/* Document Information */}
           <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-5">
-            <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">Document Information</h2>
+            <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">
+              Document Information
+            </h2>
             <div className="divide-y divide-gray-50">
-              <MetaRow icon={Calendar} label="Date Controlled" value={formatDate(doc.controlledAt)} />
+              {isControlled && (
+                <MetaRow icon={Calendar} label="Date Controlled" value={formatDate(doc.controlledAt)} />
+              )}
               {doc.originalDate && (
                 <MetaRow icon={Calendar} label="Original Issue Date" value={formatDate(doc.originalDate)} />
               )}
-              {doc.nextReviewDate && (
+              {doc.nextReviewDate && isControlled && (
                 <MetaRow icon={Calendar} label="Next Review Date" value={formatDate(doc.nextReviewDate)} />
               )}
-              {doc.retentionDate && (
+              {doc.retentionDate && isControlled && (
                 <MetaRow icon={Calendar} label="Retention Date" value={formatDate(doc.retentionDate)} />
               )}
               <MetaRow icon={FileText} label="Document Type" value={doc.category} />
@@ -344,35 +448,43 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
               )}
               <MetaRow icon={RefreshCw} label="Revision" value={doc.revision ? `Rev ${doc.revision}` : null} />
               {doc.amendmentCount > 0 && (
-                <MetaRow icon={RefreshCw} label="Amendments" value={`${doc.amendmentCount} amendment${doc.amendmentCount !== 1 ? 's' : ''}`} />
+                <MetaRow
+                  icon={RefreshCw}
+                  label="Amendments"
+                  value={`${doc.amendmentCount} amendment${doc.amendmentCount !== 1 ? 's' : ''}`}
+                />
               )}
             </div>
           </div>
 
-          {/* People */}
+          {/* Responsible Parties */}
           <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-5">
-            <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">Responsible Parties</h2>
+            <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">
+              Responsible Parties
+            </h2>
             <div className="divide-y divide-gray-50">
-              {doc.originatorUser && (
-                <MetaRow icon={User} label="Originator" value={doc.originatorUser.name} />
-              )}
-              {doc.originator && !doc.originatorUser && (
-                <MetaRow icon={User} label="Originator" value={doc.originator} />
-              )}
-              {doc.authorisedBy && (
-                <MetaRow icon={ShieldCheck} label="Authorised By" value={doc.authorisedBy} />
-              )}
+              {doc.originatorUser
+                ? <MetaRow icon={User} label="Originator" value={doc.originatorUser.name} />
+                : doc.originator
+                  ? <MetaRow icon={User} label="Originator" value={doc.originator} />
+                  : null
+              }
               {doc.authorizerUser && (
                 <MetaRow icon={ShieldCheck} label="Authorizer" value={doc.authorizerUser.name} />
+              )}
+              {doc.authorisedBy && !doc.authorizerUser && (
+                <MetaRow icon={ShieldCheck} label="Authorised By" value={doc.authorisedBy} />
               )}
               <MetaRow icon={User} label="Document Controller" value={doc.uploadedBy.name} />
             </div>
           </div>
 
-          {/* Custom metadata fields */}
+          {/* Custom metadata */}
           {doc.metadata.length > 0 && (
             <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-5">
-              <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">Additional Details</h2>
+              <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">
+                Additional Details
+              </h2>
               <div className="divide-y divide-gray-50">
                 {doc.metadata.map((m) => (
                   <MetaRow key={m.id} icon={Globe} label={m.key} value={m.value} />
@@ -381,10 +493,12 @@ export default async function PortalDocumentDetailPage({ params }: PageProps) {
             </div>
           )}
 
-          {/* SharePoint link */}
-          {doc.sharePointUrl && (
+          {/* SharePoint link (controlled only) */}
+          {isControlled && doc.sharePointUrl && (
             <div className="rounded-xl border border-gray-100 bg-white shadow-sm p-5">
-              <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">Online Access</h2>
+              <h2 className="text-sm font-semibold text-gray-700 mb-3 uppercase tracking-wide">
+                Online Access
+              </h2>
               <a
                 href={doc.sharePointUrl}
                 target="_blank"

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/db'
 import { verifyReviewToken } from '@/lib/reviewToken'
+import { sendOriginatorNotification } from '@/lib/email'
 
 // GET — list all comments for this document (token-gated)
 export async function GET(
@@ -48,6 +49,27 @@ export async function POST(
       action: 'COMMENT_ADDED',
     },
   }).catch(() => {})
+
+  // Notify the originator about the new comment
+  const document = await prisma.document.findUnique({
+    where: { id: payload.documentId },
+    select: {
+      title: true,
+      originatorUser: { select: { id: true, name: true, email: true } },
+    },
+  })
+  if (document?.originatorUser) {
+    const appUrl = process.env.APP_URL || 'http://localhost:3000'
+    sendOriginatorNotification({
+      toEmail: document.originatorUser.email,
+      toName: document.originatorUser.name,
+      documentTitle: document.title,
+      documentUrl: `${appUrl}/documents/${payload.documentId}`,
+      outcome: 'COMMENT_ADDED',
+      reviewerName: comment.author.name,
+      reviewerComments: content.trim(),
+    }).catch((e) => console.error('[comment] originator notification error:', e))
+  }
 
   return NextResponse.json(comment)
 }

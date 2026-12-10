@@ -122,32 +122,18 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       }
       await Promise.all(reviewCompleteEmails.map((p) => p.catch((e) => console.error('[review] review-complete email error:', e))))
     } else {
-      // Some reviewers still pending — notify DC/originator that one reviewer has submitted
-      const reviewerCompleteEmails: Promise<void>[] = [
+      // Some reviewers still pending — notify only the originator (not DC)
+      if (document.originatorUser) {
         sendOriginatorNotification({
-          toEmail: document.uploadedBy.email,
-          toName: document.uploadedBy.name,
+          toEmail: document.originatorUser.email,
+          toName: document.originatorUser.name,
           documentTitle: document.title,
           documentUrl: `${appUrl}/documents/${id}`,
           outcome: 'REVIEWER_COMPLETE',
           reviewerName: session.name,
           reviewerComments: comments || null,
-        }),
-      ]
-      if (document.originatorUser && document.originatorUser.id !== document.uploadedBy.id) {
-        reviewerCompleteEmails.push(
-          sendOriginatorNotification({
-            toEmail: document.originatorUser.email,
-            toName: document.originatorUser.name,
-            documentTitle: document.title,
-            documentUrl: `${appUrl}/documents/${id}`,
-            outcome: 'REVIEWER_COMPLETE',
-            reviewerName: session.name,
-            reviewerComments: comments || null,
-          })
-        )
+        }).catch((e) => console.error('[review] reviewer-complete email error:', e))
       }
-      await Promise.all(reviewerCompleteEmails.map((p) => p.catch((e) => console.error('[review] reviewer-complete email error:', e))))
     }
   } else {
     // Rejected or changes requested — halt all other active reviewers (not approvers/authorizers)

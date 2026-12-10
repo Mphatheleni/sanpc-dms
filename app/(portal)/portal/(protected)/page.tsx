@@ -26,7 +26,7 @@ const CATEGORY_ICONS: Record<string, string> = {
 
 const IN_PROGRESS_STATUSES = [
   'IN_REVIEW', 'REVIEW_COMPLETE', 'FINAL_DRAFT',
-  'PENDING_APPROVAL', 'PENDING_AUTHORIZATION', 'APPROVED',
+  'PENDING_APPROVAL', 'APPROVED',
 ] as const
 
 const STATUS_CONFIG: Record<string, { label: string; bg: string; color: string }> = {
@@ -34,7 +34,6 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; color: string }
   REVIEW_COMPLETE:       { label: 'Review Complete',       bg: '#EDE9FE', color: '#6D28D9' },
   FINAL_DRAFT:           { label: 'Final Draft',           bg: '#FEF9C3', color: '#854D0E' },
   PENDING_APPROVAL:      { label: 'Pending Approval',      bg: '#FEF3C7', color: '#B45309' },
-  PENDING_AUTHORIZATION: { label: 'Pending Authorization', bg: '#CCFBF1', color: '#0F766E' },
   APPROVED:              { label: 'Approved',              bg: '#DCFCE7', color: '#15803D' },
   CONTROLLED:            { label: 'Controlled',            bg: '#DCFCE7', color: '#15803D' },
 }

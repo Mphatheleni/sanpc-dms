@@ -117,7 +117,6 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   }
 
   // S12: Notify Document Controller — awaited so Cloud Run doesn't kill it
-  const appUrl = process.env.APP_URL || 'http://localhost:3000'
   const stageMails: Promise<void>[] = [
     sendDocControllerNotification({
       toEmail: document.uploadedBy.email ?? '',

@@ -143,9 +143,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     const deadline = doc.reviewDeadlineDays ? calcDeadline(now, doc.reviewDeadlineDays) : null
 
     await prisma.$transaction([
+      // Comments are intentionally preserved so reviewers can see their previous feedback history
       prisma.documentReview.updateMany({
         where: { id: { in: allIds } },
-        data: { status: 'PENDING', startedAt: null, reviewedAt: null, comments: null, deadline: null },
+        data: { status: 'PENDING', startedAt: null, reviewedAt: null, deadline: null },
       }),
       prisma.documentReview.updateMany({
         where: { id: { in: activateIds } },
@@ -168,6 +169,30 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         'REVIEW_ASSIGNED',
         `Review Required: ${doc.title}`,
         `"${doc.title}" has been re-submitted for ${newStatus === 'IN_REVIEW' ? 'review' : newStatus === 'PENDING_AUTHORIZATION' ? 'authorization' : 'approval'}. Please review the document.`,
+        id,
+      )
+    })
+
+    // Notify non-active groups so they are aware the document has been restarted
+    // and know their turn will come when the workflow reaches their stage
+    const nonActiveGroups =
+      newStatus === 'IN_REVIEW'
+        ? [...approverReviews, ...authorizerReviews]
+        : newStatus === 'PENDING_APPROVAL'
+        ? [...reviewerReviews, ...authorizerReviews]
+        : [...reviewerReviews, ...approverReviews]
+
+    const nonActiveNotified = new Set<string>()
+    nonActiveGroups.forEach((r) => {
+      if (nonActiveNotified.has(r.reviewer.id)) return
+      nonActiveNotified.add(r.reviewer.id)
+      const stageLabel =
+        r.isAuthorizer ? 'authorization' : r.isApprover ? 'approval' : 'review'
+      createNotification(
+        r.reviewer.id,
+        'STATUS_CHANGE',
+        `Document restarted: ${doc.title}`,
+        `"${doc.title}" has been moved back to ${newStatus.replace(/_/g, ' ')} by the Document Controller. Your ${stageLabel} will be required when the document reaches that stage. Previous review records have been preserved.`,
         id,
       )
     })

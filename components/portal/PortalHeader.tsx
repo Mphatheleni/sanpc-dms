@@ -3,7 +3,7 @@
 import { useRouter, usePathname } from 'next/navigation'
 import Image from 'next/image'
 import Link from 'next/link'
-import { LogOut, FileText, Home, ChevronDown } from 'lucide-react'
+import { LogOut, FileText, Home, ChevronDown, Search } from 'lucide-react'
 import { useState, useRef, useEffect } from 'react'
 
 interface PortalHeaderProps {
@@ -15,9 +15,15 @@ export default function PortalHeader({ name, email }: PortalHeaderProps) {
   const router = useRouter()
   const pathname = usePathname()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [search, setSearch] = useState('')
   const profileRef = useRef<HTMLDivElement>(null)
 
   const initials = name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()
+
+  function handleSearch(e: React.FormEvent) {
+    e.preventDefault()
+    if (search.trim()) router.push(`/portal/documents?search=${encodeURIComponent(search.trim())}`)
+  }
 
   useEffect(() => {
     function handleClick(e: MouseEvent) {
@@ -75,6 +81,19 @@ export default function PortalHeader({ name, email }: PortalHeaderProps) {
               )
             })}
           </nav>
+
+          {/* Header search */}
+          <form onSubmit={handleSearch} className="hidden lg:block flex-1 max-w-xs">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search documents…"
+                className="w-full rounded-full border border-gray-200 bg-gray-50 pl-9 pr-4 py-1.5 text-sm text-gray-700 placeholder-gray-400 focus:border-gray-300 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-100 transition-all"
+              />
+            </div>
+          </form>
 
           {/* User */}
           <div className="flex items-center gap-3">

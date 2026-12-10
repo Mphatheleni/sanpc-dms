@@ -99,7 +99,12 @@ export default function Header({ session }: { session: SessionUser }) {
   useEffect(() => {
     fetchNotifications()
     const interval = setInterval(fetchNotifications, 30000)
-    return () => clearInterval(interval)
+    // Instant refresh when RealtimeProvider fires any SSE event
+    window.addEventListener('sanpc:refresh-notifications', fetchNotifications)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('sanpc:refresh-notifications', fetchNotifications)
+    }
   }, [fetchNotifications])
 
   // Close popovers on outside click

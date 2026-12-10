@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import {
   FileText, LayoutGrid, List, Download, Trash2, Eye,
   ChevronLeft, ChevronRight, MoreHorizontal, FilePlus, Paperclip,
-  CheckCircle2, Clock, ShieldCheck,
+  CheckCircle2, Clock,
 } from 'lucide-react'
 import StatusBadge from '@/components/documents/StatusBadge'
 import DocumentCard from '@/components/documents/DocumentCard'
@@ -25,10 +25,6 @@ function getApprovers(doc: Document): DocumentReview[] {
   return (doc.reviews ?? []).filter((r) => r.isApprover && r.status !== 'REMOVED')
 }
 
-/** All assigned authorizers that have not been removed */
-function getAuthorizers(doc: Document): DocumentReview[] {
-  return (doc.reviews ?? []).filter((r) => r.isAuthorizer && r.status !== 'REMOVED')
-}
 
 const PAGE_SIZE = 10
 
@@ -177,14 +173,7 @@ export default function DocumentsClient({ documents, canCreate, userId, userRole
                         ? approverNames.join(', ')
                         : `${approverNames[0]}, +${approverNames.length - 1} more`
 
-                  const authorizers = getAuthorizers(doc)
-                  const authorizerNames = authorizers.map((r) => r.reviewer.name)
-                  const authorizerLabel =
-                    authorizerNames.length === 0
-                      ? null
-                      : authorizerNames.length <= 2
-                        ? authorizerNames.join(', ')
-                        : `${authorizerNames[0]}, +${authorizerNames.length - 1} more`
+                  const authorizerLabel = doc.authorizerUser?.name ?? doc.authorisedBy ?? null
 
                   const originatorName = doc.originatorUser?.name ?? doc.originator ?? null
 
@@ -282,7 +271,9 @@ export default function DocumentsClient({ documents, canCreate, userId, userRole
                           )}
                           {authorizerLabel && (
                             <div className="flex items-center gap-1.5">
-                              <ShieldCheck className="h-3.5 w-3.5 flex-shrink-0 text-teal-500" />
+                              <span className="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-teal-50 text-[9px] font-bold text-teal-700">
+                                {avatarInitials(authorizerLabel)}
+                              </span>
                               <span className="text-xs text-gray-600 truncate max-w-[110px]">{authorizerLabel}</span>
                             </div>
                           )}

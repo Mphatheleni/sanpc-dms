@@ -846,10 +846,10 @@ export default function DocumentDetail({ initialDoc, session, users = [] }: Prop
                       <dd className="text-gray-800">{doc.originator}</dd>
                     </div>
                   )}
-                  {doc.authorisedBy && (
+                  {(doc.authorizerUser?.name || doc.authorisedBy) && (
                     <div>
-                      <dt className="text-xs text-gray-500">Approved By</dt>
-                      <dd className="text-gray-800">{doc.authorisedBy}</dd>
+                      <dt className="text-xs text-gray-500">Authorizer</dt>
+                      <dd className="text-gray-800">{doc.authorizerUser?.name ?? doc.authorisedBy}</dd>
                     </div>
                   )}
                   {doc.nextReviewDate && (doc.status === 'CONTROLLED' || doc.status === 'SUPERSEDED') && (

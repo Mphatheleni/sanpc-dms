@@ -39,7 +39,7 @@ const SORT_OPTIONS = [
 const CONTROLLED_STATUS = ['CONTROLLED']
 const REVIEW_STATUSES   = [
   'IN_REVIEW', 'REVIEW_COMPLETE', 'FINAL_DRAFT',
-  'PENDING_APPROVAL', 'PENDING_AUTHORIZATION', 'APPROVED',
+  'PENDING_APPROVAL', 'APPROVED',
 ]
 const ALL_PORTAL_STATUSES = [...CONTROLLED_STATUS, ...REVIEW_STATUSES]
 
@@ -50,7 +50,6 @@ const STATUS_CONFIG: Record<string, { label: string; bg: string; color: string }
   REVIEW_COMPLETE:       { label: 'Review Complete',       bg: '#EDE9FE', color: '#6D28D9' },
   FINAL_DRAFT:           { label: 'Final Draft',           bg: '#FEF9C3', color: '#854D0E' },
   PENDING_APPROVAL:      { label: 'Pending Approval',      bg: '#FEF3C7', color: '#B45309' },
-  PENDING_AUTHORIZATION: { label: 'Pending Authorization', bg: '#CCFBF1', color: '#0F766E' },
 }
 
 function formatDate(dateStr: string | Date | null) {

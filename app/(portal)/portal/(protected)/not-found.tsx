@@ -11,7 +11,7 @@ export default function PortalNotFound() {
       </div>
       <h1 className="text-2xl font-bold text-gray-900 mb-2">Document Not Found</h1>
       <p className="text-gray-500 mb-8 max-w-md mx-auto">
-        This document does not exist or has not been published to the portal. Only controlled documents are available.
+        This document does not exist or is not yet available in the portal. Documents are visible once they enter the review or approval workflow.
       </p>
       <Link
         href="/portal/documents"

@@ -51,6 +51,10 @@ export default function RealtimeProvider({ userId, role }: Props) {
       }
     }
 
+    function refreshNotifications() {
+      window.dispatchEvent(new CustomEvent('sanpc:refresh-notifications'))
+    }
+
     function handle(event: RealtimeEvent) {
       const currentRole = roleRef.current
 
@@ -60,12 +64,11 @@ export default function RealtimeProvider({ userId, role }: Props) {
             description: `You are now: ${event.label}. The page is refreshing…`,
             duration: 8_000,
           })
-          // router.refresh() re-runs server components → getSession() re-reads DB → new role badge appears instantly
           router.refresh()
+          refreshNotifications()
           break
 
         case 'DOC_CREATED':
-          // Only show a visible toast to admins & document controllers; everyone else silently refreshes
           if (currentRole === 'ADMIN' || currentRole === 'DOCUMENT_MANAGER') {
             toast.info('New document uploaded', {
               description: `"${event.title}" is now available in the system.`,
@@ -73,6 +76,7 @@ export default function RealtimeProvider({ userId, role }: Props) {
             })
           }
           router.refresh()
+          refreshNotifications()
           break
 
         case 'DOC_STATUS_CHANGED': {
@@ -84,6 +88,7 @@ export default function RealtimeProvider({ userId, role }: Props) {
             })
           }
           router.refresh()
+          refreshNotifications()
           break
         }
 
@@ -97,6 +102,7 @@ export default function RealtimeProvider({ userId, role }: Props) {
             },
           })
           router.refresh()
+          refreshNotifications()
           break
       }
     }

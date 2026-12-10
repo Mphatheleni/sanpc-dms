@@ -7,6 +7,10 @@ const PUBLIC_PATHS = [
   '/api/auth/logout',
   '/api/auth/entra/login',
   '/api/auth/entra/callback',
+  // Portal Azure AD flow — must be public so unauthenticated colleagues can sign in
+  '/portal/login',
+  '/api/auth/entra/portal-login',
+  '/api/auth/entra/portal-callback',
   '/review/',
 ]
 
@@ -32,6 +36,10 @@ export async function proxy(request: NextRequest) {
   if (!session) {
     if (pathname.startsWith('/api/')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+    // Send portal visitors to the portal login, staff to the staff login
+    if (pathname.startsWith('/portal')) {
+      return NextResponse.redirect(new URL('/portal/login', request.url))
     }
     return NextResponse.redirect(new URL('/login', request.url))
   }

@@ -14,6 +14,8 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
     where: { id },
     include: {
       uploadedBy: { select: { id: true, name: true, email: true, role: true } },
+      originatorUser: { select: { id: true, name: true, email: true, role: true } },
+      authorizerUser: { select: { id: true, name: true, email: true, role: true } },
       metadata: true,
       reviews: {
         include: { reviewer: { select: { id: true, name: true, email: true, role: true } } },

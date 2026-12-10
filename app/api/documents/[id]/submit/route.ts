@@ -70,9 +70,10 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
   const deadline = deadlineDays ? calcDeadline(now, deadlineDays) : null
 
   // Reset all non-REMOVED reviews to PENDING (keep REMOVED records as-is for audit trail)
+  // Comments are intentionally preserved so reviewers can see their previous feedback history
   await prisma.documentReview.updateMany({
     where: { documentId: id, status: { not: 'REMOVED' } },
-    data: { status: 'PENDING', startedAt: null, reviewedAt: null, comments: null, deadline: null },
+    data: { status: 'PENDING', startedAt: null, reviewedAt: null, deadline: null },
   })
 
   // Activate the first group in priority order: reviewers → approvers → authorizers
@@ -108,6 +109,18 @@ export async function POST(_req: NextRequest, { params }: { params: Promise<{ id
       id,
     )
   })
+
+  // In-app notification for the originator (if different from the uploader/DC)
+  // so they can track the document through the workflow in their notification bell
+  if (document.originatorUser && document.originatorUser.id !== session.userId) {
+    createNotification(
+      document.originatorUser.id,
+      'STATUS_CHANGE',
+      `Document submitted: ${document.title}`,
+      `"${document.title}" has been submitted for ${newDocStatus === 'IN_REVIEW' ? 'review' : newDocStatus === 'PENDING_APPROVAL' ? 'approval' : 'authorization'} by ${session.name}.`,
+      id,
+    )
+  }
 
   // Email all activated reviewers/approvers — awaited so Cloud Run doesn't cut it short
   const appUrl = process.env.APP_URL || 'http://localhost:3000'

@@ -329,7 +329,7 @@ export async function sendBulkReviewNotificationsAsync(notifications: ReviewEmai
 
 /* ── Originator outcome notification ─────────────────────────────────────── */
 
-export type OriginatorOutcome = 'CHANGES_REQUESTED' | 'REJECTED' | 'APPROVED' | 'REVIEW_COMPLETE' | 'REVIEWER_COMPLETE'
+export type OriginatorOutcome = 'CHANGES_REQUESTED' | 'REJECTED' | 'APPROVED' | 'REVIEW_COMPLETE' | 'REVIEWER_COMPLETE' | 'COMMENT_ADDED'
 
 interface OriginatorEmailProps {
   toEmail: string
@@ -353,6 +353,8 @@ function buildOriginatorHtml(p: OriginatorEmailProps): string {
       message: 'A reviewer has requested changes. Please update the document and resubmit.' },
     REJECTED:          { label: 'Document Rejected',           color: '#DC2626', bg: '#FEF2F2',
       message: 'Your document has been rejected. Please review the comments and resubmit if appropriate.' },
+    COMMENT_ADDED:     { label: 'New Comment on Document',     color: '#7C3AED', bg: '#F5F3FF',
+      message: 'A reviewer has added a comment on the document.' },
   }[p.outcome]
 
   const commentsBlock = p.reviewerComments
@@ -403,6 +405,7 @@ export async function sendOriginatorNotification(props: OriginatorEmailProps): P
     REVIEWER_COMPLETE: `[SANPC DMS] Review Submitted by ${props.reviewerName}: ${props.documentTitle}`,
     CHANGES_REQUESTED: `[SANPC DMS] Changes Requested: ${props.documentTitle}`,
     REJECTED:          `[SANPC DMS] Rejected: ${props.documentTitle}`,
+    COMMENT_ADDED:     `[SANPC DMS] New Comment by ${props.reviewerName}: ${props.documentTitle}`,
   }
   await sendViaGraph(props.toEmail, props.toName, subjectMap[props.outcome], buildOriginatorHtml(props))
 }
@@ -701,6 +704,58 @@ export async function sendStatusChangeEmail(props: {
   await sendViaGraph(
     props.toEmail, props.toName,
     `[SANPC DMS] ${cfg.label}: ${props.documentTitle}`,
+    wrapEmail(content),
+  )
+}
+
+/* ── Authorizer physical-signature request ────────────────────────────────── */
+
+export async function sendAuthorizerSignatureRequest(params: {
+  toEmail: string
+  toName: string
+  documentTitle: string
+  documentUrl: string
+  uploaderName: string
+}): Promise<void> {
+  if (!isEmailConfigured()) {
+    console.log(`[email] not configured — would send authorizer signature request to ${params.toEmail}`)
+    return
+  }
+
+  const content = `
+    ${banner(
+      'Action Required: Your Physical Signature is Needed',
+      'This document has been formally approved and requires your authorizing signature.',
+      '#0D9488', '#F0FDFA',
+    )}
+    <p style="margin:0 0 6px;font-size:16px;color:#374151;font-family:Arial,Helvetica,sans-serif;">
+      Dear <strong>${params.toName}</strong>,
+    </p>
+    <p style="margin:0 0 24px;font-size:14px;color:#374151;
+      font-family:Arial,Helvetica,sans-serif;line-height:1.7;">
+      The following document has been reviewed and formally approved by all approvers.
+      It now requires your authorizing signature before it can be published as a controlled document.
+    </p>
+    ${infoCard(params.documentTitle, [['Submitted by', params.uploaderName]])}
+    <p style="margin:0 0 10px;font-size:13px;font-weight:700;color:#374151;
+      font-family:Arial,Helvetica,sans-serif;">
+      Next steps:
+    </p>
+    ${steps([
+      'Open the document using the button below to review it.',
+      'Print the signature page (or obtain the physical copy from the Document Controller).',
+      'Sign the document physically and return the signed copy to the Document Controller.',
+    ])}
+    ${btn(params.documentUrl, 'View Document', '#0D9488', '#ffffff')}
+    <p style="margin:24px 0 0;font-size:12px;color:#9ca3af;font-family:Arial,Helvetica,sans-serif;line-height:1.6;">
+      You do not need to log in to the SANPC DMS — simply review the document and hand the
+      signed page to the Document Controller, who will upload it and publish the document.
+    </p>
+  `
+
+  await sendViaGraph(
+    params.toEmail, params.toName,
+    `Action Required: Your signature is needed — ${params.documentTitle}`,
     wrapEmail(content),
   )
 }
